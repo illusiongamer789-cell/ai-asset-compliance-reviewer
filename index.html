@@ -1,0 +1,432 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Asset Compliance Reviewer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        #image-container {
+            position: relative;
+            width: 100%;
+            min-height: 350px; /* More flexible height */
+            margin: auto;
+            border-radius: 0.5rem;
+            overflow: hidden;
+            box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+        }
+        #uploaded-image, #detection-canvas {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            max-width: 100%;
+            max-height: 100%;
+        }
+        #uploaded-image {
+            object-fit: contain;
+            border-radius: 0.5rem;
+        }
+        #detection-canvas {
+            pointer-events: none;
+        }
+        .loader {
+            border-top-color: #3498db;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+        .drag-over {
+            border-style: dashed;
+            border-color: #3b82f6; /* blue-500 */
+        }
+        #results-list li {
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+        #results-list li.dismissed {
+            opacity: 0.5;
+            background-color: #f1f5f9; /* slate-100 */
+            text-decoration: line-through;
+        }
+        #results-list li:not(.dismissed):hover {
+            background-color: #f0f9ff; /* sky-50 */
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex flex-col items-center justify-center p-4">
+
+    <div id="drop-zone" class="w-full max-w-6xl mx-auto bg-white rounded-xl shadow-lg p-6 md:p-8 border-2 border-transparent">
+        <div class="text-center mb-6">
+            <h1 class="text-3xl md:text-4xl font-bold text-gray-800">Shutterstock Asset Compliance Reviewer</h1>
+            <p class="text-gray-500 mt-2">Upload an image to screen for common commercial compliance issues.</p>
+        </div>
+
+        <!-- File Upload Section -->
+        <div class="mb-6 text-center">
+            <label for="image-uploader" class="cursor-pointer inline-flex items-center px-6 py-3 border border-transparent text-base font-medium rounded-md text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-all">
+                <svg class="w-5 h-5 mr-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                </svg>
+                Upload Image for Review
+            </label>
+            <input id="image-uploader" type="file" class="hidden" accept="image/*">
+        </div>
+
+        <!-- Main Content Area: Image + Results -->
+        <div class="grid md:grid-cols-2 gap-6">
+            <!-- Left Column: Image & Welcome Message -->
+            <div>
+                <div id="image-display-area" class="hidden">
+                    <div id="image-container" class="mb-4 bg-gray-200 rounded-lg min-h-[200px]">
+                        <img id="uploaded-image" src="" alt="Uploaded Image">
+                        <canvas id="detection-canvas"></canvas>
+                    </div>
+                    <div class="text-center mt-4">
+                        <button id="detect-button" class="w-full sm:w-auto px-8 py-3 bg-green-600 text-white font-semibold rounded-lg shadow-md hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-400 focus:ring-opacity-75 transition-all disabled:bg-gray-400 disabled:cursor-not-allowed">
+                            Review Asset
+                        </button>
+                    </div>
+                </div>
+                
+                <div id="welcome-message" class="text-center py-12 px-6 bg-gray-50 rounded-lg border-2 border-dashed border-gray-300 h-full flex flex-col justify-center">
+                     <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                        <path vector-effect="non-scaling-stroke" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                    </svg>
+                    <h3 class="mt-2 text-sm font-medium text-gray-900">Drop an image here for compliance review</h3>
+                    <p class="mt-1 text-sm text-gray-500">or click the button above to select a file</p>
+                </div>
+            </div>
+
+            <!-- Right Column: Results -->
+            <div id="results-container" class="hidden flex flex-col space-y-6">
+                <!-- Card 1: Potential Issues -->
+                <div class="bg-white p-4 rounded-lg border border-gray-200 shadow-sm">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-3">Potential Issues</h3>
+                    <ul id="results-list" class="space-y-2 max-h-48 overflow-y-auto pr-2"></ul>
+                </div>
+                <!-- Card 2: Reviewer's Summary -->
+                <div class="bg-white p-4 rounded-lg border border-gray-200 shadow-sm">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-3">AI Review Summary</h3>
+                    <div id="reviewer-summary" class="text-sm text-gray-700"></div>
+                </div>
+                <!-- Card 3: Contributor Feedback -->
+                <div class="bg-white p-4 rounded-lg border border-gray-200 shadow-sm">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-3">Generated Contributor Feedback</h3>
+                    <div id="contributor-feedback" class="text-sm text-gray-700"></div>
+                </div>
+                <!-- Card 4: Final Decision -->
+                <div class="bg-white p-4 rounded-lg border border-gray-200 shadow-sm">
+                    <h3 class="text-lg font-semibold text-gray-800 mb-3 text-center">Final Decision</h3>
+                    <div id="decision-panel" class="mt-2 flex justify-center space-x-2">
+                        <button class="px-6 py-2 bg-green-100 text-green-800 font-semibold rounded-lg hover:bg-green-200 transition">Approve</button>
+                        <button class="px-6 py-2 bg-yellow-100 text-yellow-800 font-semibold rounded-lg hover:bg-yellow-200 transition">Request Changes</button>
+                        <button class="px-6 py-2 bg-red-100 text-red-800 font-semibold rounded-lg hover:bg-red-200 transition">Reject</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Status/Result Display -->
+        <div id="status-container" class="mt-6 text-center">
+            <div id="loader" class="hidden mx-auto loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-12 w-12"></div>
+            <p id="status-message" class="text-gray-600 font-medium"></p>
+            <p class="text-xs text-gray-400 mt-2">Disclaimer: This AI tool is for assistance only. A final human review is required.</p>
+        </div>
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            // Element Refs
+            const imageUploader = document.getElementById('image-uploader');
+            const uploadedImage = document.getElementById('uploaded-image');
+            const detectionCanvas = document.getElementById('detection-canvas');
+            const detectButton = document.getElementById('detect-button');
+            const statusMessage = document.getElementById('status-message');
+            const loader = document.getElementById('loader');
+            const welcomeMessage = document.getElementById('welcome-message');
+            const imageDisplayArea = document.getElementById('image-display-area');
+            const resultsContainer = document.getElementById('results-container');
+            const resultsList = document.getElementById('results-list');
+            const reviewerSummary = document.getElementById('reviewer-summary');
+            const contributorFeedback = document.getElementById('contributor-feedback');
+            const dropZone = document.getElementById('drop-zone');
+
+            // State
+            let currentImageBase64 = null;
+            let lastDetections = { issues: [], review: {}, clusters: [] };
+            const ctx = detectionCanvas.getContext('2d');
+
+            const ISSUE_COLORS = {
+                'Logo/Trademark': '#ef4444', 
+                'Recognizable Face': '#f97316',
+                'Copyrighted Artwork': '#8b5cf6',
+                'Sensitive Content': '#ec4899',
+                'Other': '#6b7280'
+            };
+
+            const handleFile = (file) => {
+                if (file && file.type.startsWith('image/')) {
+                    lastDetections = { issues: [], review: {}, clusters: [] };
+                    const reader = new FileReader();
+                    reader.onload = (e) => {
+                        uploadedImage.src = e.target.result;
+                        currentImageBase64 = e.target.result.split(',')[1]; 
+                        welcomeMessage.classList.add('hidden');
+                        imageDisplayArea.classList.remove('hidden');
+                        resultsContainer.classList.add('hidden');
+                        clearCanvas();
+                    };
+                    reader.readAsDataURL(file);
+                } else {
+                    statusMessage.textContent = 'Please select a valid image file.';
+                }
+            };
+
+            imageUploader.addEventListener('change', (event) => handleFile(event.target.files[0]));
+            dropZone.addEventListener('dragover', (e) => { e.preventDefault(); e.stopPropagation(); dropZone.classList.add('drag-over'); });
+            dropZone.addEventListener('dragleave', (e) => { e.preventDefault(); e.stopPropagation(); dropZone.classList.remove('drag-over'); });
+            dropZone.addEventListener('drop', (e) => { e.preventDefault(); e.stopPropagation(); dropZone.classList.remove('drag-over'); handleFile(e.dataTransfer.files[0]); });
+
+            const setupCanvas = () => {
+                const img = uploadedImage;
+                if (!img.complete || img.naturalWidth === 0) return;
+                detectionCanvas.width = img.clientWidth;
+                detectionCanvas.height = img.clientHeight;
+                if (lastDetections.clusters.length > 0) {
+                    setTimeout(() => drawDetections(lastDetections.clusters), 50);
+                }
+            };
+            
+            uploadedImage.onload = setupCanvas;
+            window.addEventListener('resize', setupCanvas);
+            detectButton.addEventListener('click', reviewAsset);
+
+            function clearCanvas() {
+                ctx.clearRect(0, 0, detectionCanvas.width, detectionCanvas.height);
+                statusMessage.textContent = '';
+            }
+            
+            // --- Clustering Logic ---
+            function calculateIoU(box1, box2) {
+                const [y1min, x1min, y1max, x1max] = box1;
+                const [y2min, x2min, y2max, x2max] = box2;
+                const xA = Math.max(x1min, x2min);
+                const yA = Math.max(y1min, y2min);
+                const xB = Math.min(x1max, x2max);
+                const yB = Math.min(y1max, y2max);
+                const intersectionArea = Math.max(0, xB - xA) * Math.max(0, yB - yA);
+                if (intersectionArea === 0) return 0;
+                const box1Area = (x1max - x1min) * (y1max - y1min);
+                const box2Area = (x2max - x2min) * (y2max - y2min);
+                return intersectionArea / (box1Area + box2Area - intersectionArea);
+            }
+
+            function clusterIssues(issues, iouThreshold = 0.1) {
+                if (!issues.length) return [];
+                const visited = new Array(issues.length).fill(false);
+                const clusters = [];
+                for (let i = 0; i < issues.length; i++) {
+                    if (visited[i]) continue;
+                    const newCluster = {
+                        indices: [],
+                        boundingBox: issues[i].boundingBox.slice(),
+                        issueTypes: new Set()
+                    };
+                    const queue = [i];
+                    visited[i] = true;
+                    while (queue.length > 0) {
+                        const currentIndex = queue.shift();
+                        newCluster.indices.push(currentIndex);
+                        newCluster.issueTypes.add(issues[currentIndex].issueType);
+
+                        const currentBox = issues[currentIndex].boundingBox;
+                        newCluster.boundingBox[0] = Math.min(newCluster.boundingBox[0], currentBox[0]);
+                        newCluster.boundingBox[1] = Math.min(newCluster.boundingBox[1], currentBox[1]);
+                        newCluster.boundingBox[2] = Math.max(newCluster.boundingBox[2], currentBox[2]);
+                        newCluster.boundingBox[3] = Math.max(newCluster.boundingBox[3], currentBox[3]);
+
+                        for (let j = 0; j < issues.length; j++) {
+                            if (!visited[j] && calculateIoU(currentBox, issues[j].boundingBox) > iouThreshold) {
+                                visited[j] = true;
+                                queue.push(j);
+                            }
+                        }
+                    }
+                    clusters.push(newCluster);
+                }
+                issues.forEach((issue, index) => {
+                   const cluster = clusters.find(c => c.indices.includes(index));
+                   issue.clusterIndex = clusters.indexOf(cluster);
+                });
+                return clusters;
+            }
+
+            async function reviewAsset() {
+                if (!currentImageBase64) {
+                    statusMessage.textContent = 'Please upload an image first.';
+                    return;
+                }
+                clearCanvas();
+                loader.classList.remove('hidden');
+                statusMessage.textContent = 'Reviewing asset... This may take a moment.';
+                detectButton.disabled = true;
+                resultsContainer.classList.add('hidden');
+                lastDetections = { issues: [], review: {}, clusters: [] };
+
+                const apiKey = "AIzaSyA4buALSXyzPEB6Iy8y0tj1LZTSClF9sR8";
+                const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+
+                const systemPrompt = `You are an expert Asset Compliance Reviewer for Shutterstock. Your task is to analyze an image for commercial use compliance. 1. **Identify Issues**: Find and list all potential compliance issues. For each issue, provide: - 'issueType': One of 'Logo/Trademark', 'Recognizable Face', 'Copyrighted Artwork', 'Sensitive Content', or 'Other'. - 'description': A brief explanation of the specific issue. - 'boundingBox': The normalized coordinates [ymin, xmin, ymax, xmax]. 2. **Create a Review Summary**: After listing issues, provide a review object containing: - 'summary': A concise summary for the internal reviewer. - 'recommendation': One of 'Approve', 'Review Required', or 'Reject'. - 'contributorFeedback': A polite, constructive message for the image contributor. If there are issues, explain what needs to be fixed. If there are no issues, provide a simple approval message. Format your entire response as a single, valid JSON object.`;
+                const payload = { "systemInstruction": { "parts": [{ "text": systemPrompt }] }, "contents": [{ "parts": [ { "text": "Review this image for Shutterstock commercial compliance." }, { "inlineData": { "mimeType": "image/jpeg", "data": currentImageBase64 } } ] }], "generationConfig": { "responseMimeType": "application/json", "responseSchema": { "type": "OBJECT", "properties": { "issues": { "type": "ARRAY", "items": { "type": "OBJECT", "properties": { "issueType": { "type": "STRING" }, "description": { "type": "STRING" }, "boundingBox": { "type": "ARRAY", "items": { "type": "NUMBER" } } }, "required": ["issueType", "description", "boundingBox"] } }, "review": { "type": "OBJECT", "properties": { "summary": { "type": "STRING" }, "recommendation": { "type": "STRING" }, "contributorFeedback": { "type": "STRING" } }, "required": ["summary", "recommendation", "contributorFeedback"] } }, "required": ["issues", "review"] } }
+                };
+                
+                // --- Fetch with Exponential Backoff ---
+                let response;
+                const maxRetries = 3;
+                for (let i = 0; i < maxRetries; i++) {
+                    try {
+                        response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                        if (response.ok) {
+                            break; // Success, exit loop
+                        }
+                        if (response.status >= 500 && i < maxRetries - 1) {
+                            // Server error, wait and retry
+                            const delay = Math.pow(2, i) * 1000;
+                            console.log(`Server error (${response.status}). Retrying in ${delay}ms...`);
+                            await new Promise(resolve => setTimeout(resolve, delay));
+                        } else {
+                            // Client error or final retry failed, throw to be caught by outer catch
+                            throw new Error((await response.json()).error?.message || `API Error: ${response.status}`);
+                        }
+                    } catch (error) {
+                       if (i < maxRetries - 1) {
+                           const delay = Math.pow(2, i) * 1000;
+                           console.log(`Network error. Retrying in ${delay}ms...`);
+                           await new Promise(resolve => setTimeout(resolve, delay));
+                       } else {
+                           // If this was the last attempt, rethrow the error
+                           throw error;
+                       }
+                    }
+                }
+                
+                try {
+                    const result = await response.json();
+                    const part = result.candidates?.[0]?.content?.parts?.[0];
+                    if (part && part.text) {
+                        const detections = JSON.parse(part.text);
+                        detections.issues.forEach(issue => issue.dismissed = false);
+                        lastDetections.issues = detections.issues;
+                        lastDetections.review = detections.review;
+                        lastDetections.clusters = clusterIssues(lastDetections.issues);
+                        drawDetections(lastDetections.clusters);
+                        populateResults(lastDetections);
+                    } else { throw new Error("Invalid response structure from API."); }
+                } catch (error) {
+                    console.error("Error reviewing asset:", error);
+                    statusMessage.textContent = `Error: ${error.message}`;
+                } finally {
+                    loader.classList.add('hidden');
+                    detectButton.disabled = false;
+                }
+            }
+            
+            function populateResults(detections) {
+                resultsList.innerHTML = ''; // Clear previous results
+                if (detections.issues.length > 0) {
+                    detections.issues.forEach((issue, index) => {
+                        const li = document.createElement('li');
+                        li.className = 'p-3 rounded-md border flex justify-between items-center';
+                        if (issue.dismissed) li.classList.add('dismissed');
+                        
+                        li.innerHTML = `
+                            <div class="flex items-center">
+                                <span class="flex-shrink-0 text-xs font-bold text-white bg-gray-500 rounded-full w-5 h-5 flex items-center justify-center mr-3">${issue.clusterIndex + 1}</span>
+                                <div class="flex-grow">
+                                    <span class="font-semibold text-gray-800">${issue.issueType}</span>
+                                    <p class="text-sm text-gray-600">${issue.description}</p>
+                                </div>
+                            </div>
+                            <button data-index="${index}" class="dismiss-btn text-xs text-gray-500 hover:text-red-600 font-semibold px-2 py-1 rounded hover:bg-gray-200">Dismiss</button>
+                        `;
+                        li.querySelector('.dismiss-btn').addEventListener('click', (e) => {
+                            e.stopPropagation();
+                            toggleDismissIssue(index);
+                        });
+                        li.addEventListener('click', () => {
+                            drawDetections(detections.clusters, issue.clusterIndex); 
+                        });
+                        resultsList.appendChild(li);
+                    });
+                } else {
+                     resultsList.innerHTML = `<li class="p-3 text-gray-500">No compliance issues detected.</li>`;
+                }
+                
+                reviewerSummary.innerHTML = `<p class="font-semibold mb-2">${detections.review.recommendation}</p><p>${detections.review.summary}</p>`;
+                contributorFeedback.textContent = detections.review.contributorFeedback;
+                resultsContainer.classList.remove('hidden');
+            }
+
+            function toggleDismissIssue(index) {
+                lastDetections.issues[index].dismissed = !lastDetections.issues[index].dismissed;
+                populateResults(lastDetections);
+                drawDetections(lastDetections.clusters);
+            }
+
+            function drawDetections(clusters, highlightedIndex = -1) {
+                setupCanvas();
+                clearCanvas();
+
+                const activeClusters = clusters.filter(c => c.indices.some(i => !lastDetections.issues[i].dismissed));
+
+                if (activeClusters.length === 0) {
+                    if(clusters.length > 0) statusMessage.textContent = 'All issues dismissed.';
+                    return;
+                }
+
+                statusMessage.textContent = `Found ${activeClusters.length} issue cluster(s).`;
+                const { clientWidth, clientHeight } = uploadedImage;
+
+                clusters.forEach((cluster, index) => {
+                    const hasActiveIssue = cluster.indices.some(i => !lastDetections.issues[i].dismissed);
+                    if (!hasActiveIssue) return;
+
+                    const [ymin, xmin, ymax, xmax] = cluster.boundingBox;
+                    const x = xmin * clientWidth, y = ymin * clientHeight;
+                    const boxWidth = (xmax - xmin) * clientWidth, boxHeight = (ymax - ymin) * clientHeight;
+
+                    const isHighlighted = index === highlightedIndex;
+                    const primaryColor = ISSUE_COLORS[Array.from(cluster.issueTypes)[0]] || ISSUE_COLORS['Other'];
+
+                    ctx.strokeStyle = primaryColor;
+                    ctx.lineWidth = isHighlighted ? 4 : 2;
+                    ctx.strokeRect(x, y, boxWidth, boxHeight);
+                    
+                    // Draw numbered marker
+                    const markerRadius = 10;
+                    const markerX = x + markerRadius + (ctx.lineWidth/2);
+                    const markerY = y + markerRadius + (ctx.lineWidth/2);
+                    ctx.fillStyle = primaryColor;
+                    ctx.beginPath();
+                    ctx.arc(markerX, markerY, markerRadius, 0, 2 * Math.PI);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.font = 'bold 12px Inter';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText(index + 1, markerX, markerY);
+                });
+            }
+        });
+    </script>
+</body>
+</html>
+
