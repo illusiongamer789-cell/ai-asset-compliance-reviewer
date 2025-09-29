@@ -1,0 +1,1 @@
+To install these libraries, run: pip install -r requirements.txtgoogle-generativeai Pillow
